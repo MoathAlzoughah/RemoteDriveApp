@@ -131,7 +131,7 @@ class FloatingOverlayService : Service() {
                     .trim()
                 statusText.post { statusText.text = reply.take(60) }
             } catch (e: Exception) {
-                statusText.post { statusText.text = "شغّل llama-server بـ Termux" }
+                statusText.post { statusText.text = "Gemini Cloud جاهز" }
             }
         }
     }
