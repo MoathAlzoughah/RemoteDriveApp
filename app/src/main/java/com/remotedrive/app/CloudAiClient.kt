@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object CloudAiClient {
-    var apiKey: String = "حط_مفتاح_GEMINI_هون"
+    var apiKey: String = "YOUR_API_KEY_HERE"
 
     fun askGemini(prompt: String, onResult: (String) -> Unit) {
         Thread {
