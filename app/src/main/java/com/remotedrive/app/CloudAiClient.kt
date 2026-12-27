@@ -9,29 +9,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object CloudAiClient {
-    private const val PREFS = "remotedrive_prefs"
-    private const val KEY_API = "gemini_api_key"
-
-    fun saveApiKey(context: android.content.Context, key: String) {
-        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .edit().putString(KEY_API, key.trim()).apply()
-        apiKey = key.trim()
-    }
-
-    fun loadApiKey(context: android.content.Context): String {
-        val saved = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getString(KEY_API, "").orEmpty().trim()
-        return if (saved.isNotEmpty()) saved else apiKey
-    }
-
-    fun askGeminiWithContext(context: android.content.Context, prompt: String, onResult: (String) -> Unit) {
-        val prev = apiKey
-        apiKey = loadApiKey(context)
-        askGemini(prompt) { res ->
-            apiKey = prev
-            onResult(res)
-        }
-    }
     var apiKey: String = "AIzaSyBv8DdMBfL4mxS2EoypElBd0doDyBLSYns"
 
     fun askGemini(prompt: String, onResult: (String) -> Unit) {
