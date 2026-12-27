@@ -1,71 +1,120 @@
 package com.remotedrive.app
 
-import android.app.Activity
+import android.Manifest
 import android.content.Intent
-import android.graphics.Color
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
+    private lateinit var voiceManager: VoiceManager
+    private lateinit var logView: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#09090B"))
-            setPadding(48, 48, 48, 48)
+            setPadding(40, 60, 40, 40)
+            setBackgroundColor(0xFF0F172A.toInt())
         }
 
         val title = TextView(this).apply {
-            text = "RemoteDrive"
-            textSize = 26f
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 24)
+            text = "RemoteDrive Voice"
+            textSize = 24f
+            setTextColor(0xFFF8FAFC.toInt())
         }
+        root.addView(title)
 
-        val btnOverlay = Button(this).apply {
-            text = "1. تفعيل الكبسولة العائمة (Overlay)"
+        val keyInput = EditText(this).apply {
+            hint = "Gemini API Key (ينحفظ محلياً)"
+            setText(CloudAiClient.loadApiKey(this@MainActivity))
+            setTextColor(0xFFE2E8F0.toInt())
+            setHintTextColor(0xFF94A3B8.toInt())
+        }
+        root.addView(keyInput)
+
+        val saveBtn = Button(this).apply {
+            text = "حفظ المفتاح"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                CloudAiClient.saveApiKey(this@MainActivity, keyInput.text.toString())
+                appendLog("تم حفظ المفتاح محلياً.")
             }
         }
+        root.addView(saveBtn)
 
-        val btnAccess = Button(this).apply {
-            text = "2. تفعيل التحكم بالشاشة (Accessibility)"
+        val talkBtn = Button(this).apply {
+            text = "احكي مع Gemini (صوت)"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        }
-
-        val btnStart = Button(this).apply {
-            text = "3. تشغيل RemoteDrive فوق التطبيقات"
-            setOnClickListener {
-                if (Settings.canDrawOverlays(this@MainActivity)) {
-                    startService(Intent(this@MainActivity, FloatingOverlayService::class.java))
-                } else {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                ensureMicPermission {
+                    appendLog("جاري الاستماع...")
+                    voiceManager.startListening("ar-JO")
                 }
             }
         }
+        root.addView(talkBtn)
 
-        val btnStop = Button(this).apply {
-            text = "إيقاف الكبسولة"
+        val overlayBtn = Button(this).apply {
+            text = "تفعيل صلاحية الكبسولة العائمة"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, FloatingOverlayService::class.java))
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    startActivity(i)
+                } else {
+                    appendLog("صلاحية الكبسولة مفعّلة.")
+                }
             }
         }
+        root.addView(overlayBtn)
 
-        root.addView(title)
-        root.addView(btnOverlay)
-        root.addView(btnAccess)
-        root.addView(btnStart)
-        root.addView(btnStop)
+        logView = TextView(this).apply {
+            text = "جاهز للمحادثة الصوتية.\n"
+            setTextColor(0xFFCBD5E1.toInt())
+            textSize = 15f
+        }
+        val scroll = ScrollView(this).apply { addView(logView) }
+        root.addView(scroll)
+
         setContentView(root)
+
+        voiceManager = VoiceManager(
+            context = this,
+            onTranscript = { spoken ->
+                appendLog("أنت: $spoken")
+                CloudAiClient.askGeminiWithContext(this, spoken) { reply ->
+                    runOnUiThread {
+                        appendLog("Gemini: $reply")
+                        voiceManager.speak(reply)
+                    }
+                }
+            },
+            onError = { err -> runOnUiThread { appendLog("تنبيه: $err") } }
+        )
+    }
+
+    private fun ensureMicPermission(onGranted: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onGranted()
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+        }
+    }
+
+    private fun appendLog(line: String) {
+        logView.append("$line\n")
+    }
+
+    override fun onDestroy() {
+        voiceManager.release()
+        super.onDestroy()
     }
 }
