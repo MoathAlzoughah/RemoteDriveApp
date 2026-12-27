@@ -3,13 +3,16 @@ package com.remotedrive.app
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 class VoiceManager(
     private val context: Context,
+    private val onState: (String) -> Unit,
     private val onTranscript: (String) -> Unit,
     private val onError: (String) -> Unit
 ) {
@@ -25,36 +28,51 @@ class VoiceManager(
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts?.language = Locale.getDefault()
                 }
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { onState("Speaking") }
+                    override fun onDone(utteranceId: String?) { onState("Idle") }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { onState("Idle") }
+                })
             }
         }
     }
 
+    fun stopSpeaking() {
+        tts?.stop()
+        onState("Idle")
+    }
+
     fun speak(text: String) {
         if (!ttsReady || text.isBlank()) return
-        val clean = text.take(600)
+        val clean = text.replace(Regex("[*#`]"), "").take(500)
+        onState("Speaking")
         tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "rd_tts")
     }
 
     fun startListening(langTag: String = "ar-JO") {
+        stopSpeaking()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError("التعرف على الصوت غير متوفر على الجهاز")
             return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-            setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { onState("Listening") }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() { onState("Thinking") }
                 override fun onError(error: Int) {
+                    onState("Idle")
                     onError("تعذر سماع الصوت (رمز $error)")
                 }
                 override fun onResults(results: Bundle?) {
-                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = list?.firstOrNull().orEmpty()
-                    if (text.isNotBlank()) onTranscript(text) else onError("لم يتم التقاط كلام")
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty().trim()
+                    onState("Idle")
+                    if (text.isNotEmpty()) onTranscript(text) else onError("لم يتم التقاط كلام")
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
