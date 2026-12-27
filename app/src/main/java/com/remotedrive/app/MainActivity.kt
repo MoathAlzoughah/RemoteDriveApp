@@ -1,154 +1,84 @@
 package com.remotedrive.app
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import java.util.Locale
 
-class MainActivity : Activity() {
-    private lateinit var voiceManager: VoiceManager
-    private lateinit var stateView: TextView
-    private lateinit var logView: TextView
+class MainActivity : AppCompatActivity() {
+    private lateinit var tvState: TextView
+    private lateinit var tvLog: TextView
+    private lateinit var etApiKey: EditText
+    private var tts: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
-        val prefs = getSharedPreferences("remotedrive_prefs", Context.MODE_PRIVATE)
-        val savedKey = prefs.getString("gemini_api_key", "").orEmpty()
-        if (savedKey.isNotBlank()) CloudAiClient.apiKey = savedKey
+        tvState = findViewById(R.id.tvState)
+        tvLog = findViewById(R.id.tvLog)
+        etApiKey = findViewById(R.id.etApiKey)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            setBackgroundColor(Color.parseColor("#09090B"))
-            setPadding(36, 48, 36, 36)
+        val prefs = getSharedPreferences("remotedrive_prefs", MODE_PRIVATE)
+        etApiKey.setText(prefs.getString("gemini_api_key", "") ?: "")
+        tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("ar") }
+
+        findViewById<Button>(R.id.btnSaveKey).setOnClickListener {
+            prefs.edit().putString("gemini_api_key", etApiKey.text.toString().trim()).apply()
+            tvLog.text = "Key saved."
         }
-
-        val title = TextView(this).apply {
-            text = "RemoteDrive Voice"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-        }
-        root.addView(title)
-
-        stateView = TextView(this).apply {
-            text = "State: Idle"
-            textSize = 14f
-            setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, 8, 0, 16)
-        }
-        root.addView(stateView)
-
-        val keyInput = EditText(this).apply {
-            hint = "Gemini API Key"
-            setText(CloudAiClient.apiKey)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-        }
-        root.addView(keyInput)
-
-        val saveBtn = Button(this).apply {
-            text = "Save API Key"
-            setOnClickListener {
-                val k = keyInput.text.toString().trim()
-                prefs.edit().putString("gemini_api_key", k).apply()
-                CloudAiClient.apiKey = k
-                appendLog("Key saved.")
+        findViewById<Button>(R.id.btnTalk).setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                return@setOnClickListener
+            }
+            if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                tvState.text = "State: Listening"
+                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-JO")
+                startActivityForResult(i, 202)
             }
         }
-        root.addView(saveBtn)
+        findViewById<Button>(R.id.btnStopTts).setOnClickListener {
+            tts?.stop()
+            tvState.text = "State: Idle"
+        }
+        findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        tvState.text = "State: Idle"
+    }
 
-        val talkBtn = Button(this).apply {
-            text = "Talk (STT -> Gemini -> TTS)"
-            setOnClickListener {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-                } else {
-                    voiceManager.startListening("ar-JO")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 202 && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            tvLog.text = "Heard: $spoken"
+            when {
+                spoken.contains("ارجع") -> onBackPressedDispatcher.onBackPressed()
+                spoken.contains("الرئيسية") -> startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+                else -> {
+                    tvState.text = "State: Speaking"
+                    tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "rd")
                 }
             }
         }
-        root.addView(talkBtn)
-
-        val stopBtn = Button(this).apply {
-            text = "Stop TTS (Barge-in)"
-            setOnClickListener { voiceManager.stopSpeaking() }
-        }
-        root.addView(stopBtn)
-
-        val overlayBtn = Button(this).apply {
-            text = "Overlay Permission"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            }
-        }
-        root.addView(overlayBtn)
-
-        val a11yBtn = Button(this).apply {
-            text = "Accessibility Settings"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        }
-        root.addView(a11yBtn)
-
-        logView = TextView(this).apply {
-            text = "Ready.\n"
-            setTextColor(Color.parseColor("#E4E4E7"))
-            textSize = 14f
-            setPadding(0, 16, 0, 0)
-        }
-        root.addView(ScrollView(this).apply { addView(logView) })
-        setContentView(root)
-
-        voiceManager = VoiceManager(
-            context = this,
-            onState = { st -> runOnUiThread { stateView.text = "State: $st" } },
-            onTranscript = { spoken ->
-                appendLog("You: $spoken")
-                when (val d = AgentRouter.route(this, spoken)) {
-                    is RouteDecision.LocalReply -> {
-                        appendLog("Local: ${d.text}")
-                        voiceManager.speak(d.text)
-                    }
-                    is RouteDecision.NeedCloud -> {
-                        CloudAiClient.askGemini(spoken) { reply ->
-                            runOnUiThread {
-                                appendLog("Gemini: $reply")
-                                voiceManager.speak(reply)
-                            }
-                        }
-                    }
-                }
-            },
-            onError = { err -> runOnUiThread { appendLog("Err: $err") } }
-        )
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            voiceManager.startListening("ar-JO")
-        }
-    }
-
-    private fun appendLog(line: String) {
-        logView.append("$line\n")
+        tvState.text = "State: Idle"
     }
 
     override fun onDestroy() {
-        voiceManager.release()
+        tts?.stop()
+        tts?.shutdown()
         super.onDestroy()
     }
 }
