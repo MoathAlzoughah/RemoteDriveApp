@@ -140,17 +140,4 @@ class FloatingOverlayService : Service() {
         super.onDestroy()
         if (::pill.isInitialized) wm.removeView(pill)
     }
-
-    private fun handleAgentInput(rawText: String, onSpeak: (String) -> Unit) {
-        val text = rawText.trim()
-        if (text.isEmpty()) return
-        when (val decision = AgentRouter.route(this, text)) {
-            is RouteDecision.LocalReply -> onSpeak(decision.text)
-            is RouteDecision.NeedCloud -> {
-                CloudAiClient.askGeminiWithContext(this, text) { reply ->
-                    onSpeak(reply)
-                }
-            }
-        }
-    }
 }
