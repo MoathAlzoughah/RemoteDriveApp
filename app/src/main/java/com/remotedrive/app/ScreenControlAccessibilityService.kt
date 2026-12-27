@@ -12,6 +12,7 @@ class ScreenControlAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        ActionExecutor.service = this
         super.onServiceConnected()
         instance = this
     }
